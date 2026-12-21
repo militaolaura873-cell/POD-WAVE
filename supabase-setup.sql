@@ -6,7 +6,8 @@ create table if not exists public.products (
   emoji text not null default '🛍️',
   description text not null default '',
   flavors text[] not null default '{}',
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  image_url text not null default ''
 );
 alter table public.products enable row level security;
 drop policy if exists "Produtos visiveis publicamente" on public.products;
@@ -24,3 +25,29 @@ insert into public.products (id,name,price,emoji,description,flavors) values
 (4,'Acessório',29.90,'✨','Escolha sua opção favorita.',array['Preto','Branco','Roxo'])
 on conflict (id) do nothing;
 select setval(pg_get_serial_sequence('public.products','id'), greatest((select coalesce(max(id),1) from public.products),1));
+
+
+-- Personalização da página inicial e armazenamento de imagens
+alter table public.products add column if not exists image_url text not null default '';
+create table if not exists public.site_settings (
+  key text primary key,
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.site_settings enable row level security;
+drop policy if exists "Configuracoes publicas visiveis" on public.site_settings;
+create policy "Configuracoes publicas visiveis" on public.site_settings for select to anon, authenticated using (true);
+drop policy if exists "Administradores editam configuracoes" on public.site_settings;
+create policy "Administradores editam configuracoes" on public.site_settings for all to authenticated using (true) with check (true);
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('podwave-media', 'podwave-media', true, 5242880, array['image/jpeg','image/png','image/webp','image/gif'])
+on conflict (id) do update set public = true, file_size_limit = 5242880, allowed_mime_types = array['image/jpeg','image/png','image/webp','image/gif'];
+drop policy if exists "Imagens publicas podem ser vistas" on storage.objects;
+create policy "Imagens publicas podem ser vistas" on storage.objects for select using (bucket_id = 'podwave-media');
+drop policy if exists "Usuarios autenticados enviam imagens" on storage.objects;
+create policy "Usuarios autenticados enviam imagens" on storage.objects for insert to authenticated with check (bucket_id = 'podwave-media');
+drop policy if exists "Usuarios autenticados atualizam imagens" on storage.objects;
+create policy "Usuarios autenticados atualizam imagens" on storage.objects for update to authenticated using (bucket_id = 'podwave-media') with check (bucket_id = 'podwave-media');
+drop policy if exists "Usuarios autenticados removem imagens" on storage.objects;
+create policy "Usuarios autenticados removem imagens" on storage.objects for delete to authenticated using (bucket_id = 'podwave-media');
